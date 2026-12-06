@@ -1,0 +1,85 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#101114">
+
+    <title>SUPER SCHEDULE</title>
+
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <div class="app">
+
+        <header class="header">
+            <div class="logo">SUPER<span> SCHEDULE</span></div>
+            <button id="settingsBtn" class="settings-btn">⚙</button>
+        </header>
+
+        <nav class="days" id="days">
+            <button data-day="1">ПН</button>
+            <button data-day="2">ВТ</button>
+            <button data-day="3">СР</button>
+            <button data-day="4">ЧТ</button>
+            <button data-day="5">ПТ</button>
+        </nav>
+
+        <main id="mainScreen">
+
+            <section class="timer-card">
+                <div class="label" id="timerLabel">ДО ЗВОНКА</div>
+                <div class="timer" id="timer">00:00</div>
+                <div class="status" id="status">Загрузка...</div>
+            </section>
+
+            <section class="lesson-card">
+                <div class="label">СЕЙЧАС</div>
+                <h1 id="currentLesson">—</h1>
+                <p id="currentTime">—</p>
+            </section>
+
+            <section class="next-card">
+                <div class="label">СЛЕДУЮЩИЙ УРОК</div>
+                <h2 id="nextLesson">—</h2>
+                <p id="nextTime">—</p>
+            </section>
+
+            <section class="schedule-card">
+                <div class="section-title">РАСПИСАНИЕ ДНЯ</div>
+                <div id="lessonList"></div>
+            </section>
+
+        </main>
+
+        <section id="settingsScreen" hidden>
+
+            <div class="settings-heading">
+                <button id="backBtn">← Назад</button>
+                <h2>Настройки расписания</h2>
+            </div>
+
+            <div class="section-title">УРОКИ И ЗВОНКИ</div>
+
+            <div id="editor"></div>
+
+            <button id="addLessonBtn" class="add-btn">
+                + Добавить урок
+            </button>
+
+            <button id="saveBtn" class="save-btn">
+                Сохранить расписание
+            </button>
+
+        </section>
+
+        <footer>SUPER SCHEDULE</footer>
+
+    </div>
+
+    <script src="script.js"></script>
+
+</body>
+</html>
