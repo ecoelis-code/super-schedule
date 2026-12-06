@@ -1,0 +1,10 @@
+
+{
+  "name": "SUPER SCHEDULE",
+  "short_name": "Расписание",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#58B6E8",
+  "theme_color": "#58B6E8",
+  "lang": "ru"
+}
