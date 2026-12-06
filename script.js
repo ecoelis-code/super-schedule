@@ -1,44 +1,36 @@
 
 const DAYS = ["ПН", "ВТ", "СР", "ЧТ", "ПТ"];
+
 const STORAGE_KEY = "superScheduleData";
+const BREAKS_KEY = "superScheduleBreaks";
+const THEME_KEY = "superScheduleTheme";
+
+const DEFAULT_BREAKS = {
+    short: 5,
+    long: 15
+};
 
 function createDefaultDay() {
     return [
-        { name: "Математика", start: "08:15", end: "08:55" },
-        { name: "Русский язык", start: "09:00", end: "09:40" },
-        { name: "История", start: "09:45", end: "10:25" },
-        { name: "Физика", start: "10:30", end: "11:10" },
-        { name: "Химия", start: "11:25", end: "12:05" }
+        { name: "Математика", start: "08:15", end: "08:55", breakAfter: 5, type: "lesson" },
+        { name: "Русский язык", start: "09:00", end: "09:40", breakAfter: 5, type: "lesson" },
+        { name: "История", start: "09:45", end: "10:25", breakAfter: 5, type: "lesson" },
+        { name: "Физика", start: "10:30", end: "11:10", breakAfter: 15, type: "lesson" },
+        { name: "Химия", start: "11:25", end: "12:05", breakAfter: 0, type: "lesson" }
     ];
 }
-
-function loadData() {
-    try {
-        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
-
-        if (
-            saved &&
-            DAYS.every((_, i) => Array.isArray(saved[i]))
-        ) {
-            return saved;
-        }
-    } catch (error) {
-        console.warn("Ошибка загрузки расписания:", error);
-    }
-
-    return DAYS.map(() => createDefaultDay());
-}
-
-let schedules = loadData();
-
-const today = new Date().getDay();
-let selectedDay = today >= 1 && today <= 5 ? today : 1;
-
-const $ = id => document.getElementById(id);
 
 function toSeconds(time) {
     const [h, m] = time.split(":").map(Number);
     return h * 3600 + m * 60;
+}
+
+function clockFromSeconds(seconds) {
+    const total = ((seconds % 86400) + 86400) % 86400;
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+
+    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
 
 function formatTime(seconds) {
@@ -53,8 +45,122 @@ function formatTime(seconds) {
     return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
+function migrateDay(day) {
+    if (!Array.isArray(day)) return createDefaultDay();
+
+    return day.map((item, index) => {
+        let breakAfter = item.breakAfter;
+
+        if (breakAfter === undefined) {
+            if (day[index + 1]) {
+                breakAfter = Math.max(
+                    0,
+                    (toSeconds(day[index + 1].start) - toSeconds(item.end)) / 60
+                );
+            } else {
+                breakAfter = 0;
+            }
+        }
+
+        return {
+            name: item.name || "Новый предмет",
+            start: item.start || "08:15",
+            end: item.end || "08:55",
+            breakAfter: Number(breakAfter) || 0,
+            type: item.type === "class" ? "class" : "lesson"
+        };
+    });
+}
+
+function loadData() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+
+        if (saved && DAYS.every((_, i) => Array.isArray(saved[i]))) {
+            return saved.map(migrateDay);
+        }
+    } catch (error) {
+        console.warn("Ошибка загрузки расписания:", error);
+    }
+
+    return DAYS.map(() => createDefaultDay());
+}
+
+function loadBreaks() {
+    try {
+        const saved = JSON.parse(localStorage.getItem(BREAKS_KEY));
+
+        return {
+            short: Number(saved?.short) || DEFAULT_BREAKS.short,
+            long: Number(saved?.long) || DEFAULT_BREAKS.long
+        };
+    } catch {
+        return { ...DEFAULT_BREAKS };
+    }
+}
+
+let schedules = loadData();
+let breaks = loadBreaks();
+
+const $ = id => document.getElementById(id);
+
 function getSchedule() {
     return schedules[selectedDay - 1];
+}
+
+// ТЕМЫ
+
+function applyTheme(isDark) {
+    document.body.classList.toggle("dark-theme", isDark);
+
+    const toggle = $("themeToggle");
+    if (toggle) toggle.checked = isDark;
+
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+
+    if (metaTheme) {
+        metaTheme.content = isDark ? "#101923" : "#58B6E8";
+    }
+}
+
+function loadTheme() {
+    const savedTheme = localStorage.getItem(THEME_KEY);
+    applyTheme(savedTheme === "dark");
+}
+
+function initThemeToggle() {
+    const toggle = $("themeToggle");
+    if (!toggle) return;
+
+    toggle.addEventListener("change", () => {
+        const isDark = toggle.checked;
+
+        localStorage.setItem(THEME_KEY, isDark ? "dark" : "light");
+        applyTheme(isDark);
+    });
+}
+
+// АВТОВЫБОР ДНЯ
+
+function getTodayDay() {
+    const day = new Date().getDay();
+    return day >= 1 && day <= 5 ? day : 1;
+}
+
+let selectedDay = getTodayDay();
+let lastAutoDate = new Date().toDateString();
+
+function checkNewDay() {
+    const today = new Date().toDateString();
+
+    if (today !== lastAutoDate) {
+        lastAutoDate = today;
+        selectedDay = getTodayDay();
+
+        renderDays();
+        renderLessons();
+        updateTimer();
+    }
 }
 
 function renderDays() {
@@ -66,29 +172,59 @@ function renderDays() {
     });
 }
 
+// ПЕРЕСЧЁТ ВРЕМЕНИ
+
+function recalculateDay(day, startIndex) {
+    for (let i = Math.max(1, startIndex); i < day.length; i++) {
+        const previous = day[i - 1];
+        const duration = toSeconds(day[i].end) - toSeconds(day[i].start);
+
+        const newStart =
+            toSeconds(previous.end) +
+            Number(previous.breakAfter || 0) * 60;
+
+        day[i].start = clockFromSeconds(newStart);
+        day[i].end = clockFromSeconds(newStart + duration);
+    }
+}
+
+// РАСПИСАНИЕ
+
 function renderLessons() {
     const list = $("lessonList");
-    const lessons = getSchedule();
+    const events = getSchedule();
 
     list.innerHTML = "";
 
-    if (!lessons.length) {
-        list.textContent = "На этот день уроков пока нет.";
+    if (!events.length) {
+        list.textContent = "На этот день событий пока нет.";
         return;
     }
 
-    lessons.forEach((lesson, index) => {
+    events.forEach((event, index) => {
         const row = document.createElement("div");
-        row.className = "lesson-row";
+        row.className = "lesson-item";
 
         const name = document.createElement("strong");
-        name.textContent = `${index + 1}. ${lesson.name}`;
+        name.className = "lesson-name";
+        name.textContent =
+            `${event.type === "class" ? "★ " : ""}${index + 1}. ${event.name}`;
 
         const time = document.createElement("small");
-        time.textContent = `${lesson.start} — ${lesson.end}`;
+        time.className = "lesson-time";
+        time.textContent = `${event.start} — ${event.end}`;
 
         row.append(name, time);
         list.appendChild(row);
+
+        if (index < events.length - 1 && event.breakAfter > 0) {
+            const breakRow = document.createElement("div");
+            breakRow.className = "break-item";
+
+            breakRow.textContent = `☕ Перемена · ${event.breakAfter} мин.`;
+
+            list.appendChild(breakRow);
+        }
     });
 }
 
@@ -100,8 +236,10 @@ function setProgress(percent) {
     }
 }
 
+// ТАЙМЕР
+
 function updateTimer() {
-    const lessons = getSchedule();
+    const events = getSchedule();
 
     const now = new Date();
     const current =
@@ -109,61 +247,64 @@ function updateTimer() {
         now.getMinutes() * 60 +
         now.getSeconds();
 
-    const currentIndex = lessons.findIndex(lesson =>
-        current >= toSeconds(lesson.start) &&
-        current < toSeconds(lesson.end)
+    const currentIndex = events.findIndex(event =>
+        current >= toSeconds(event.start) &&
+        current < toSeconds(event.end)
     );
 
-    const nextIndex = lessons.findIndex(lesson =>
-        toSeconds(lesson.start) > current
+    const nextIndex = events.findIndex(event =>
+        toSeconds(event.start) > current
     );
 
     if (currentIndex !== -1) {
-        const lesson = lessons[currentIndex];
+        const event = events[currentIndex];
 
-        const start = toSeconds(lesson.start);
-        const end = toSeconds(lesson.end);
+        const start = toSeconds(event.start);
+        const end = toSeconds(event.end);
         const remaining = end - current;
         const duration = end - start;
 
-        $("timerLabel").textContent = "ДО КОНЦА УРОКА";
-        $("currentLesson").textContent = lesson.name;
-        $("currentTime").textContent =
-            `${lesson.start} — ${lesson.end}`;
+        $("timerLabel").textContent =
+            event.type === "class"
+                ? "ДО КОНЦА КЛАССНОГО ЧАСА"
+                : "ДО КОНЦА УРОКА";
 
+        $("currentLesson").textContent = event.name;
+        $("currentTime").textContent = `${event.start} — ${event.end}`;
         $("timer").textContent = formatTime(remaining);
-        $("status").textContent = "Сейчас идёт урок";
+
+        $("status").textContent =
+            event.type === "class"
+                ? "Сейчас классный час"
+                : "Сейчас идёт урок";
 
         setProgress(((end - current) / duration) * 100);
 
-        if (currentIndex + 1 < lessons.length) {
-            const next = lessons[currentIndex + 1];
+        if (currentIndex + 1 < events.length) {
+            const next = events[currentIndex + 1];
 
             $("nextLesson").textContent = next.name;
-            $("nextTime").textContent =
-                `${next.start} — ${next.end}`;
+            $("nextTime").textContent = `${next.start} — ${next.end}`;
         } else {
             $("nextLesson").textContent = "Уроки закончились";
             $("nextTime").textContent = "До завтра!";
         }
 
     } else if (nextIndex !== -1) {
-        const next = lessons[nextIndex];
+        const next = events[nextIndex];
 
-        $("timerLabel").textContent = "ДО НАЧАЛА УРОКА";
+        $("timerLabel").textContent = "ДО НАЧАЛА СЛЕДУЮЩЕГО СОБЫТИЯ";
         $("currentLesson").textContent = "Перемена";
         $("currentTime").textContent = "Время отдохнуть";
 
         $("nextLesson").textContent = next.name;
-        $("nextTime").textContent =
-            `${next.start} — ${next.end}`;
+        $("nextTime").textContent = `${next.start} — ${next.end}`;
 
         $("timer").textContent = formatTime(
             toSeconds(next.start) - current
         );
 
         $("status").textContent = "Скоро прозвенит звонок";
-
         setProgress(0);
 
     } else {
@@ -180,6 +321,87 @@ function updateTimer() {
     }
 }
 
+// ЭКРАН ЗАГРУЗКИ
+
+function showSplash() {
+    const style = document.createElement("style");
+
+    style.textContent = `
+        #appSplash {
+            position: fixed;
+            inset: 0;
+            z-index: 99999;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            background: var(--bg);
+            color: var(--text);
+            font-family: Arial, sans-serif;
+            transition: opacity .45s ease;
+        }
+
+        #appSplash .splash-logo {
+            font-size: 30px;
+            font-weight: 800;
+            letter-spacing: 2px;
+        }
+
+        #appSplash .splash-subtitle {
+            margin-top: 10px;
+            font-size: 12px;
+            letter-spacing: 3px;
+            opacity: .8;
+        }
+
+        #appSplash .splash-loader {
+            width: 100px;
+            height: 5px;
+            margin-top: 35px;
+            border-radius: 20px;
+            background: var(--glass-border);
+            overflow: hidden;
+        }
+
+        #appSplash .splash-loader div {
+            width: 40%;
+            height: 100%;
+            background: var(--text);
+            border-radius: 20px;
+            animation: splashMove 1s infinite ease-in-out;
+        }
+
+        @keyframes splashMove {
+            from { transform: translateX(-110%); }
+            to { transform: translateX(250%); }
+        }
+    `;
+
+    document.head.appendChild(style);
+
+    const splash = document.createElement("div");
+    splash.id = "appSplash";
+
+    splash.innerHTML = `
+        <div class="splash-logo">SUPER SCHEDULE</div>
+        <div class="splash-subtitle">ТВОЁ ШКОЛЬНОЕ РАСПИСАНИЕ</div>
+        <div class="splash-loader"><div></div></div>
+    `;
+
+    document.body.appendChild(splash);
+
+    setTimeout(() => {
+        splash.style.opacity = "0";
+
+        setTimeout(() => {
+            splash.remove();
+            style.remove();
+        }, 500);
+    }, 1100);
+}
+
+// РЕДАКТОР
+
 function escapeHTML(value) {
     return String(value).replace(/[&<>"']/g, char => ({
         "&": "&amp;",
@@ -194,49 +416,187 @@ function renderEditor() {
     const editor = $("editor");
     editor.innerHTML = "";
 
-    getSchedule().forEach((lesson, index) => {
+    const events = getSchedule();
+
+    events.forEach((event, index) => {
         const row = document.createElement("div");
-        row.className = "editor-row";
+        row.className = "editor-item";
 
         row.innerHTML = `
-            <label style="grid-column: 1 / -1">
-                ${index + 1}-й урок
+            <label>
+                ${event.type === "class" ? "Классный час" : (index + 1) + "-й урок"}
                 <input type="text" data-field="name"
-                    value="${escapeHTML(lesson.name)}"
-                    placeholder="Название предмета">
+                    value="${escapeHTML(event.name)}"
+                    placeholder="Название">
             </label>
 
             <label>
                 Начало
-                <input type="time" data-field="start"
-                    value="${lesson.start}">
+                <input type="time" data-field="start" value="${event.start}">
             </label>
 
             <label>
                 Конец
-                <input type="time" data-field="end"
-                    value="${lesson.end}">
+                <input type="time" data-field="end" value="${event.end}">
             </label>
 
-            <button type="button" class="delete-btn">
-                Удалить урок
+            <label>
+                Перемена после события (минуты)
+                <input type="number" min="0" max="120"
+                    data-field="breakAfter" value="${event.breakAfter}">
+            </label>
+
+            <button type="button" class="secondary-btn delete-btn">
+                Удалить ${event.type === "class" ? "классный час" : "урок"}
             </button>
         `;
 
         row.querySelectorAll("input").forEach(input => {
             input.addEventListener("change", () => {
-                lesson[input.dataset.field] = input.value;
+                const field = input.dataset.field;
+
+                if (field === "breakAfter") {
+                    const value = Number(input.value);
+
+                    if (!Number.isInteger(value) || value < 0 || value > 120) {
+                        alert("Перемена должна быть от 0 до 120 минут.");
+                        input.value = event.breakAfter;
+                        return;
+                    }
+
+                    event.breakAfter = value;
+                    recalculateDay(events, index + 1);
+                    renderEditor();
+                    return;
+                }
+
+                if (field === "start" || field === "end") {
+                    event[field] = input.value;
+
+                    if (
+                        event.start &&
+                        event.end &&
+                        toSeconds(event.end) > toSeconds(event.start)
+                    ) {
+                        recalculateDay(events, index + 1);
+                    }
+
+                    renderEditor();
+                    return;
+                }
+
+                event[field] = input.value;
             });
         });
 
         row.querySelector(".delete-btn").addEventListener("click", () => {
-            getSchedule().splice(index, 1);
+            events.splice(index, 1);
+
+            if (index < events.length) {
+                recalculateDay(events, index);
+            }
+
             renderEditor();
         });
 
         editor.appendChild(row);
     });
+
+    const addClassBtn = document.createElement("button");
+    addClassBtn.className = "primary-btn";
+    addClassBtn.textContent = "+ Добавить классный час";
+
+    addClassBtn.addEventListener("click", addClassHour);
+    editor.appendChild(addClassBtn);
 }
+
+// ДОБАВЛЕНИЕ УРОКА
+
+$("addLessonBtn").addEventListener("click", () => {
+    const events = getSchedule();
+
+    if (events.filter(event => event.type === "lesson").length >= 7) {
+        alert("Максимум 7 уроков!");
+        return;
+    }
+
+    let start;
+
+    if (events.length === 0) {
+        start = 8 * 3600 + 15 * 60;
+    } else {
+        const previous = events[events.length - 1];
+
+        start =
+            toSeconds(previous.end) +
+            Number(previous.breakAfter || 0) * 60;
+    }
+
+    events.push({
+        name: "Новый предмет",
+        start: clockFromSeconds(start),
+        end: clockFromSeconds(start + 40 * 60),
+        breakAfter: breaks.short,
+        type: "lesson"
+    });
+
+    renderEditor();
+});
+
+// ДОБАВЛЕНИЕ КЛАССНОГО ЧАСА
+
+function addClassHour() {
+    const events = getSchedule();
+
+    const firstStart = events.length
+        ? toSeconds(events[0].start)
+        : 8 * 3600 + 15 * 60;
+
+    const duration = 30 * 60;
+    const start = Math.max(0, firstStart - duration - 5 * 60);
+
+    events.unshift({
+        name: "Классный час",
+        start: clockFromSeconds(start),
+        end: clockFromSeconds(start + duration),
+        breakAfter: 5,
+        type: "class"
+    });
+
+    recalculateDay(events, 1);
+    renderEditor();
+}
+
+// СОХРАНЕНИЕ
+
+$("saveBtn").addEventListener("click", () => {
+    for (const day of schedules) {
+        for (const event of day) {
+            if (
+                !event.name.trim() ||
+                !/^\d{2}:\d{2}$/.test(event.start) ||
+                !/^\d{2}:\d{2}$/.test(event.end) ||
+                toSeconds(event.end) <= toSeconds(event.start) ||
+                !Number.isInteger(Number(event.breakAfter)) ||
+                event.breakAfter < 0 ||
+                event.breakAfter > 120
+            ) {
+                alert("Проверь названия, время и длительность перемен!");
+                return;
+            }
+        }
+    }
+
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(schedules));
+    localStorage.setItem(BREAKS_KEY, JSON.stringify(breaks));
+
+    renderLessons();
+    updateTimer();
+
+    alert("Расписание сохранено!");
+});
+
+// ПЕРЕКЛЮЧЕНИЕ ДНЕЙ
 
 $("days").addEventListener("click", event => {
     const button = event.target.closest("button[data-day]");
@@ -250,62 +610,34 @@ $("days").addEventListener("click", event => {
     updateTimer();
 });
 
+// НАСТРОЙКИ
+
 $("settingsBtn").addEventListener("click", () => {
-    $("mainScreen").hidden = true;
-    $("settingsScreen").hidden = false;
+    $("mainScreen").classList.add("hidden");
+    $("settingsScreen").classList.remove("hidden");
     renderEditor();
 });
 
 $("backBtn").addEventListener("click", () => {
-    $("settingsScreen").hidden = true;
-    $("mainScreen").hidden = false;
-    renderLessons();
-    updateTimer();
-});
-
-$("addLessonBtn").addEventListener("click", () => {
-    const lessons = getSchedule();
-
-    if (lessons.length >= 7) {
-        alert("Максимум 7 уроков!");
-        return;
-    }
-
-    lessons.push({
-        name: "Новый предмет",
-        start: "08:15",
-        end: "08:55"
-    });
-
-    renderEditor();
-});
-
-$("saveBtn").addEventListener("click", () => {
-    for (const day of schedules) {
-        for (const lesson of day) {
-            if (
-                !lesson.name.trim() ||
-                !/^\d{2}:\d{2}$/.test(lesson.start) ||
-                !/^\d{2}:\d{2}$/.test(lesson.end) ||
-                toSeconds(lesson.end) <= toSeconds(lesson.start)
-            ) {
-                alert("Проверь названия и время уроков!");
-                return;
-            }
-        }
-    }
-
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(schedules));
+    $("settingsScreen").classList.add("hidden");
+    $("mainScreen").classList.remove("hidden");
 
     renderLessons();
     updateTimer();
-
-    alert("Расписание сохранено!");
 });
 
+// ЗАПУСК
+
+loadTheme();
+initThemeToggle();
+
+showSplash();
 renderDays();
 renderLessons();
 renderEditor();
 updateTimer();
 
-setInterval(updateTimer, 1000);
+setInterval(() => {
+    checkNewDay();
+    updateTimer();
+}, 1000);

@@ -5,19 +5,17 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#58B6E8">
-
+    <meta name="description" content="Твоё удобное школьное расписание">
     <title>SUPER SCHEDULE</title>
-
+    <link rel="manifest" href="./manifest.json">
     <link rel="stylesheet" href="style.css">
-    <link rel="manifest" href="manifest.json">
 </head>
-
 <body>
-    <div class="app">
 
+    <div class="app">
         <header class="header">
-            <div class="logo">SUPER<span> SCHEDULE</span></div>
-            <button id="settingsBtn" class="settings-btn">⚙</button>
+            <div class="logo">SUPER SCHEDULE</div>
+            <button class="settings-btn" id="settingsBtn" aria-label="Настройки">⚙</button>
         </header>
 
         <nav class="days" id="days">
@@ -29,59 +27,60 @@
         </nav>
 
         <main id="mainScreen">
-
             <section class="timer-card">
-                <div class="label" id="timerLabel">ДО ЗВОНКА</div>
-                <div class="timer" id="timer">00:00</div>
-                <div class="status" id="status">Загрузка...</div>
-
+                <div id="timerLabel">ДО НАЧАЛА УРОКА</div>
+                <div id="timer">00:00:00</div>
+                <div id="status">Загрузка...</div>
                 <div class="progress-track">
-                    <div class="progress-fill" id="progress"></div>
+                    <div id="progress"></div>
                 </div>
             </section>
 
-            <section class="lesson-card">
-                <div class="label">СЕЙЧАС</div>
-                <h1 id="currentLesson">—</h1>
-                <p id="currentTime">—</p>
-            </section>
-
-            <section class="next-card">
-                <div class="label">СЛЕДУЮЩИЙ УРОК</div>
-                <h2 id="nextLesson">—</h2>
-                <p id="nextTime">—</p>
+            <section class="info-card">
+                <div class="info-block">
+                    <span>ТЕКУЩИЙ УРОК</span>
+                    <strong id="currentLesson">—</strong>
+                    <small id="currentTime">—</small>
+                </div>
+                <div class="info-block">
+                    <span>СЛЕДУЮЩИЙ УРОК</span>
+                    <strong id="nextLesson">—</strong>
+                    <small id="nextTime">—</small>
+                </div>
             </section>
 
             <section class="schedule-card">
-                <div class="section-title">РАСПИСАНИЕ ДНЯ</div>
+                <h2>РАСПИСАНИЕ</h2>
                 <div id="lessonList"></div>
             </section>
-
         </main>
 
-        <section id="settingsScreen" hidden>
+        <section id="settingsScreen" class="settings-screen hidden">
+            <h2>НАСТРОЙКИ</h2>
 
-            <div class="settings-heading">
-                <button id="backBtn">← Назад</button>
-                <h2>Настройки расписания</h2>
+            <div class="theme-setting">
+                <div>
+                    <strong>Тёмная тема</strong>
+                    <small>Изменить оформление приложения</small>
+                </div>
+                <label class="switch">
+                    <input type="checkbox" id="themeToggle">
+                    <span class="switch-slider"></span>
+                </label>
             </div>
 
-            <div class="section-title">УРОКИ И ЗВОНКИ</div>
-
+            <h3>УРОКИ И ЗВОНКИ</h3>
             <div id="editor"></div>
 
-            <button id="addLessonBtn" class="add-btn">
-                + Добавить урок
-            </button>
+            <button id="addLessonBtn" class="primary-btn">+ Добавить урок</button>
 
-            <button id="saveBtn" class="save-btn">
-                Сохранить расписание
-            </button>
-
+            <div class="settings-actions">
+                <button id="saveBtn" class="primary-btn">Сохранить</button>
+                <button id="backBtn" class="secondary-btn">Назад</button>
+            </div>
         </section>
 
-        <footer>SUPER SCHEDULE</footer>
-
+        <footer class="app-footer">EcoBuble</footer>
     </div>
 
     <script src="script.js"></script>
@@ -95,6 +94,5 @@
             });
         }
     </script>
-
 </body>
 </html>
