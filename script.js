@@ -1,7 +1,8 @@
 
 const DAYS = ["ПН", "ВТ", "СР", "ЧТ", "ПТ"];
 
-const STORAGE_KEY = "superScheduleData";
+const STORAGE_KEY = "superScheduleData_v2";
+const OLD_STORAGE_KEY = "superScheduleData";
 const BREAKS_KEY = "superScheduleBreaks";
 const THEME_KEY = "superScheduleTheme";
 
@@ -18,6 +19,10 @@ function createDefaultDay() {
         { name: "Физика", start: "10:30", end: "11:10", breakAfter: 15, type: "lesson" },
         { name: "Химия", start: "11:25", end: "12:05", breakAfter: 0, type: "lesson" }
     ];
+}
+
+function clone(value) {
+    return JSON.parse(JSON.stringify(value));
 }
 
 function toSeconds(time) {
@@ -72,18 +77,70 @@ function migrateDay(day) {
     });
 }
 
+// ЗАГРУЗКА ОТДЕЛЬНЫХ РАСПИСАНИЙ
+
 function loadData() {
     try {
-        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+        const current = JSON.parse(localStorage.getItem(STORAGE_KEY));
 
-        if (saved && DAYS.every((_, i) => Array.isArray(saved[i]))) {
-            return saved.map(migrateDay);
+        // Новая структура: отдельное расписание для каждого дня
+        if (
+            current &&
+            current.version === 2 &&
+            current.days &&
+            DAYS.every((_, i) => Array.isArray(current.days[i + 1]))
+        ) {
+            return DAYS.map((_, i) =>
+                migrateDay(clone(current.days[i + 1]))
+            );
+        }
+
+        // Старый формат: пять отдельных массивов
+        if (
+            Array.isArray(current) &&
+            current.length === 5 &&
+            current.every(day => Array.isArray(day))
+        ) {
+            return current.map(day => migrateDay(clone(day)));
         }
     } catch (error) {
-        console.warn("Ошибка загрузки расписания:", error);
+        console.warn("Ошибка загрузки нового расписания:", error);
+    }
+
+    // Перенос старого расписания
+    try {
+        const old = JSON.parse(localStorage.getItem(OLD_STORAGE_KEY));
+
+        if (Array.isArray(old) && old.length > 0) {
+            if (old.every(day => Array.isArray(day))) {
+                if (old.length === 5) {
+                    return old.map(day => migrateDay(clone(day)));
+                }
+            } else if (old.every(item => item && typeof item === "object")) {
+                const oldSchedule = migrateDay(old);
+
+                // Копируем старое расписание независимо для каждого дня
+                return DAYS.map(() => clone(oldSchedule));
+            }
+        }
+    } catch (error) {
+        console.warn("Ошибка переноса старого расписания:", error);
     }
 
     return DAYS.map(() => createDefaultDay());
+}
+
+function saveSchedules() {
+    const data = {
+        version: 2,
+        days: {}
+    };
+
+    schedules.forEach((day, index) => {
+        data.days[index + 1] = clone(day);
+    });
+
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
 }
 
 function loadBreaks() {
@@ -177,7 +234,9 @@ function renderDays() {
 function recalculateDay(day, startIndex) {
     for (let i = Math.max(1, startIndex); i < day.length; i++) {
         const previous = day[i - 1];
-        const duration = toSeconds(day[i].end) - toSeconds(day[i].start);
+
+        const duration =
+            toSeconds(day[i].end) - toSeconds(day[i].start);
 
         const newStart =
             toSeconds(previous.end) +
@@ -188,7 +247,7 @@ function recalculateDay(day, startIndex) {
     }
 }
 
-// РАСПИСАНИЕ
+// ОТОБРАЖЕНИЕ РАСПИСАНИЯ
 
 function renderLessons() {
     const list = $("lessonList");
@@ -220,7 +279,6 @@ function renderLessons() {
         if (index < events.length - 1 && event.breakAfter > 0) {
             const breakRow = document.createElement("div");
             breakRow.className = "break-item";
-
             breakRow.textContent = `☕ Перемена · ${event.breakAfter} мин.`;
 
             list.appendChild(breakRow);
@@ -466,26 +524,40 @@ function renderEditor() {
 
                     event.breakAfter = value;
                     recalculateDay(events, index + 1);
+
+                    saveSchedules();
                     renderEditor();
+                    renderLessons();
+                    updateTimer();
                     return;
                 }
 
                 if (field === "start" || field === "end") {
+                    if (!input.value) return;
+
+                    const oldValue = event[field];
                     event[field] = input.value;
 
-                    if (
-                        event.start &&
-                        event.end &&
-                        toSeconds(event.end) > toSeconds(event.start)
-                    ) {
-                        recalculateDay(events, index + 1);
+                    if (toSeconds(event.end) <= toSeconds(event.start)) {
+                        alert("Время окончания должно быть позже начала.");
+                        event[field] = oldValue;
+                        renderEditor();
+                        return;
                     }
 
+                    recalculateDay(events, index + 1);
+                    saveSchedules();
                     renderEditor();
+                    renderLessons();
+                    updateTimer();
                     return;
                 }
 
-                event[field] = input.value;
+                event[field] = input.value.trim() || "Новый предмет";
+
+                saveSchedules();
+                renderLessons();
+                updateTimer();
             });
         });
 
@@ -496,7 +568,10 @@ function renderEditor() {
                 recalculateDay(events, index);
             }
 
+            saveSchedules();
             renderEditor();
+            renderLessons();
+            updateTimer();
         });
 
         editor.appendChild(row);
@@ -540,7 +615,10 @@ $("addLessonBtn").addEventListener("click", () => {
         type: "lesson"
     });
 
+    saveSchedules();
     renderEditor();
+    renderLessons();
+    updateTimer();
 });
 
 // ДОБАВЛЕНИЕ КЛАССНОГО ЧАСА
@@ -564,7 +642,11 @@ function addClassHour() {
     });
 
     recalculateDay(events, 1);
+
+    saveSchedules();
     renderEditor();
+    renderLessons();
+    updateTimer();
 }
 
 // СОХРАНЕНИЕ
@@ -587,7 +669,7 @@ $("saveBtn").addEventListener("click", () => {
         }
     }
 
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(schedules));
+    saveSchedules();
     localStorage.setItem(BREAKS_KEY, JSON.stringify(breaks));
 
     renderLessons();
@@ -608,6 +690,11 @@ $("days").addEventListener("click", event => {
     renderDays();
     renderLessons();
     updateTimer();
+
+    // Если настройки открыты, показываем редактор нового дня
+    if (!$("settingsScreen").classList.contains("hidden")) {
+        renderEditor();
+    }
 });
 
 // НАСТРОЙКИ
@@ -630,6 +717,8 @@ $("backBtn").addEventListener("click", () => {
 
 loadTheme();
 initThemeToggle();
+
+saveSchedules();
 
 showSplash();
 renderDays();
